@@ -31,7 +31,7 @@ function viewer() {
     pause() { this.paused = true; for (const fn of listeners.pause || []) fn(); },
     play() { this.playCalls++; this.paused = false; for (const fn of listeners.play || []) fn(); return Promise.resolve(); } };
   const c = vm.createContext({
-    player: {}, V: v, isLiveNow: false, livePauseStartedAt: 0,
+    player: {}, V: v, replay: null, isLiveNow: false, livePauseStartedAt: 0,
     mode: 'vod', playbackStoppedForDownload: false,
     LS: { set(key, value) { saved[key] = value; } }, saveProg() {},
     vodUserPaused: false, pendingStartPaused: false, pendingResumeAt: 0,
@@ -44,6 +44,7 @@ function viewer() {
     STAGE: element, $: () => element, resumeMargin: () => 10,
     setTimeout(fn) { timers.push(fn); return timers.length; }, clearTimeout() {},
     playEpisode(pct) { restarts.push({ pct, keepPaused: c.pendingStartPaused }); },
+    startReplayAt(at, keepPaused) { restarts.push({ at, keepPaused }); },
     startPlay(title, url, live) { restarts.push({ title, url, live }); },
   });
   vm.runInContext(handlers, c);
@@ -55,6 +56,20 @@ test('transport recovery preserves an explicit user pause', () => {
   const h = viewer(); h.run('togglePP(); doRecover();'); h.timers.shift()();
   assert.equal(h.v.paused, true);
   assert.equal(h.restarts[0].keepPaused, true);
+});
+
+test('channel replay recovers the absolute broadcast second and retains a pause', () => {
+  const h = viewer();
+  h.c.curFilm = null;
+  h.c.curId = 'test-channel';
+  h.c.replay = { channel: { channelId: h.c.curId } };
+  h.c.vodBase = 1796659200;
+  h.run('togglePP(); doRecover();');
+  h.timers.shift()();
+  assert.deepEqual(h.restarts, [{ at: 1796659225, keepPaused: true }]);
+  h.run('saveState();');
+  assert.equal(h.saved.txtv_state.replay.at, 1796659225);
+  assert.equal(h.saved.txtv_state.replay.paused, true);
 });
 
 test('codec fallback preserves an explicit user pause', () => {

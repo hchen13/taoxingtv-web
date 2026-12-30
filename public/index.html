@@ -46,7 +46,7 @@
   .sideToggle{position:absolute;left:0;top:50%;transform:translateY(-50%);z-index:5;width:20px;height:64px;background:rgba(0,0,0,.45);color:#fff;border:none;border-radius:0 9px 9px 0;cursor:pointer;font-size:15px;display:flex;align-items:center;justify-content:center;opacity:.28;transition:opacity .2s,background .2s}
   .sideToggle:hover{opacity:.95;background:rgba(0,0,0,.72)}
   .app:fullscreen .sideToggle,.app:-webkit-full-screen .sideToggle{opacity:0;pointer-events:none}   /* 全屏里把手只随控制栏出现,不常驻挡画面 */
-  .app:fullscreen .stage.ui .sideToggle,.app:-webkit-full-screen .stage.ui .sideToggle,.app:fullscreen .stage:not(.vod):not(.live) .sideToggle{opacity:.85;pointer-events:auto}
+  .app:fullscreen .stage.ui .sideToggle,.app:-webkit-full-screen .stage.ui .sideToggle,.app:fullscreen .stage:not(.vod):not(.live):not(.replay) .sideToggle{opacity:.85;pointer-events:auto}
   .scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:19;display:none}   /* 横屏手机抽屉打开时盖住画面,点一下收起 */
   .stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden}
   video{width:100%;height:100%;background:#000;object-fit:contain}
@@ -83,10 +83,12 @@
   .volsl::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#fff;cursor:pointer}
   .liveInd{color:#ff5a5a;font-size:14px;font-weight:600;flex:none}
   #speed{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:7px 10px;font-size:14px;cursor:pointer;flex:none}
-  .vodOnly,.liveOnly{display:none}
+  .vodOnly,.liveOnly,.replayOnly,.channelOnly{display:none}
   .stage.vod .vodOnly{display:flex}
   .stage.live .liveOnly{display:flex}
-  select.vodOnly{display:none}.stage.vod select.vodOnly{display:inline-block}
+  .stage.replay .replayOnly,.stage.replay .channelOnly,.stage.live .channelOnly{display:flex}
+  select.vodOnly{display:none}.stage.vod select.vodOnly,.stage.replay select.replayOnly{display:inline-block}
+  .stage.unavailable .spin{display:none}
   .volpop{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.7);color:#fff;padding:10px 18px;border-radius:10px;font-size:20px;font-weight:600;opacity:0;transition:opacity .25s;pointer-events:none;z-index:6}
   .volpop.show{opacity:1}
   .detail{position:absolute;inset:0;background:rgba(13,15,20,.97);z-index:8;display:none;padding:34px 44px;overflow-y:auto}
@@ -108,6 +110,57 @@
   .detail .eps button:hover{border-color:var(--acc);background:#243049}
   .detail .close{position:absolute;top:18px;right:22px;background:none;border:none;color:var(--dim);font-size:26px;cursor:pointer;z-index:9}
   .detail .downloadOpen{position:absolute;top:22px;right:68px;background:var(--panel2);border:1px solid var(--line);border-radius:7px;color:var(--txt);padding:7px 11px;cursor:pointer;z-index:9}
+  .channelRow{width:100%;border:0;background:none;color:var(--txt);font:inherit;text-align:left}
+  .channelRow[aria-expanded=true]{background:#1b2a40;box-shadow:inset 3px 0 var(--acc)}
+  .channelDetail{overflow:hidden;touch-action:pan-y;background:var(--bg)}
+  .channelDetail.show{display:flex;flex-direction:column}
+  .channelContent{width:100%;max-width:940px;margin:0 auto;min-height:0;display:flex;flex:1;flex-direction:column}
+  .channelHead{display:flex;align-items:center;gap:18px;padding:8px 32px 24px 0;border-bottom:1px solid var(--line)}
+  #channelLogo{width:80px;height:60px;object-fit:contain;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+  #channelNumber,.guideTitle small,.guideJump label{color:var(--dim);font-size:13px}
+  .channelDetail h2{font-size:clamp(20px,3vw,32px);line-height:1.25;margin:3px 0 0;padding:0}
+  .channelHead button,.guideJump button{cursor:pointer;border:0;border-radius:7px;font:inherit;white-space:nowrap}
+  #channelLive{margin-left:auto;background:var(--acc2);color:white;font-weight:600;padding:10px 18px}
+  #channelLive:hover{background:var(--acc)}
+  .guideTitle{display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 10px;gap:12px}
+  .guideTitle h3{font-size:19px}
+  .guideDays{display:flex;gap:7px;overflow-x:auto;flex:none;padding:2px 1px 6px}
+  .guideDays button{display:grid;gap:2px;min-width:62px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--dim);cursor:pointer;font:inherit}
+  .guideDays strong{font-size:14px;color:var(--txt)}
+  .guideDays span{font-size:12px;font-variant-numeric:tabular-nums}
+  .guideDays button[aria-pressed=true]{border-color:var(--acc);background:#1a2d4c;color:#b8d6ff}
+  .guideDays button[aria-pressed=true] strong{color:#b8d6ff}
+  .guideTools,.guideJump{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .guideTools{position:relative;justify-content:space-between;margin:8px 0 12px}
+  .guideTools[hidden]{display:none}
+  .guideTools summary{cursor:pointer;color:var(--dim);font-size:13px}
+  .guideAdjust{position:absolute;z-index:2;right:0;top:100%;width:min(295px,100%);padding:13px;margin-top:4px;border-radius:8px;background:var(--panel);border:1px solid var(--line);box-shadow:0 8px 20px #0008}
+  .guideAdjust label{color:var(--txt)}
+  .guideAdjust input{width:78px}
+  .guideAdjust p{color:var(--dim);font-size:12px}
+  .guideJump input,.guideJump button{border:1px solid var(--line);background:var(--panel2);color:var(--txt);font:inherit;border-radius:6px;padding:5px 9px}
+  .guideJump input{color-scheme:dark;font-variant-numeric:tabular-nums}
+  .guideJump button:hover,.guideDays button:hover{border-color:var(--acc)}
+  .guidePrograms{position:relative;overflow-y:auto;overscroll-behavior:contain;min-height:0;flex:1;border-top:1px solid var(--line)}
+  .guideRow{width:100%;display:grid;grid-template-columns:66px 1fr auto;align-items:baseline;gap:12px;text-align:left;padding:12px 10px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--txt);font:inherit;cursor:pointer}
+  .guideRow time,.guideRow small{color:var(--dim);font-variant-numeric:tabular-nums}
+  .guideRow small{font-size:12px}
+  .guideRow:hover:enabled,.guideRow:focus-visible{background:var(--panel2)}
+  .guideRow.airing{background:#17243a}
+  .guideRow.airing time,.guideRow.airing small{color:#9cc5ff}
+  .guideRow:disabled{color:var(--dim);cursor:default}
+  .guideMessage{padding:20px 0;color:var(--dim)}
+  #guideNotice:not(:empty){padding:6px 0;color:var(--dim)}
+  @media(max-width:600px),(max-height:520px){
+    .channelHead{gap:10px;padding:6px 34px 12px 0}
+    #channelLogo{width:46px;height:40px}
+    #channelLive{padding:8px 10px}
+    .guideTitle{margin:10px 0 6px}
+    .guideTitle h3{font-size:16px}
+    .guideDays button{min-width:50px;padding:4px 8px}
+    .guideTools{margin:4px 0 8px}
+    .guideRow{grid-template-columns:58px 1fr auto;gap:7px;padding:10px 4px}
+  }
   .downloadPanel{position:absolute;inset:0;background:rgba(13,15,20,.98);z-index:11;display:none;padding:28px 34px;overflow-y:auto}
   .downloadPanel.show{display:block}
   .downloadHead{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;padding-right:36px;margin-bottom:10px}
@@ -156,7 +209,7 @@
     .row{padding:10px 11px}
     .stage{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
     .sideToggle{opacity:0;pointer-events:none;width:26px;height:80px;font-size:20px}
-    .stage.ui .sideToggle,.stage:not(.vod):not(.live) .sideToggle{opacity:.85;pointer-events:auto}   /* 把手只随控制栏出现(不常驻挡画面);还没播放时常显 */
+    .stage.ui .sideToggle,.stage:not(.vod):not(.live):not(.replay) .sideToggle{opacity:.85;pointer-events:auto}   /* 把手只随控制栏出现(不常驻挡画面);还没播放时常显 */
   }
   @media (max-width:900px),(max-height:520px){     /* 窄屏/矮屏:控制栏两行(进度一行、按钮一行),详情弹层全屏且字号收小 */
     .pctl{flex-wrap:wrap;gap:0 4px;padding:10px 8px 6px}
@@ -210,7 +263,7 @@
 </div>
 <div class="app">
   <aside class="side">
-    <div class="tabs"><button id="tabLive" class="on" onclick="switchTab('live')">直播</button><button id="tabVod" onclick="switchTab('vod')">点播</button></div>
+    <div class="tabs"><button id="tabLive" class="on" onclick="switchTab('live')">环球频道</button><button id="tabVod" onclick="switchTab('vod')">点播</button></div>
     <div id="liveBox"><div class="search"><input id="q" placeholder="搜索频道…"></div><div class="list" id="listLive"></div></div>
     <div id="vodBox" style="display:none"><div class="search"><input id="vq" placeholder="搜索片名或拼音首字母…"></div><div class="downloadShortcut"><button id="downloadShortcut" onclick="openDownloads()">下载队列</button></div><div class="cats" id="cats"></div><div class="list" id="listVod"></div></div>
   </aside>
@@ -226,14 +279,16 @@
         <button class="pbtn" id="ppBtn" title="播放/暂停(空格)">▶</button>
         <button class="pbtn txt vodOnly" id="prevBtn" title="上一集">⏮</button>
         <button class="pbtn txt vodOnly" id="nextBtn" title="下一集">⏭</button>
-        <div class="seekrow vodOnly"><span class="tm" id="curT">0:00</span>
-        <input type="range" class="seek" id="seek" min="0" max="1000" value="0"><div id="seekTip"></div>
+        <div class="seekrow vodOnly replayOnly"><span class="tm" id="curT">0:00</span>
+        <input type="range" class="seek" id="seek" aria-label="播放位置" min="0" max="1000" value="0"><div id="seekTip"></div>
         <span class="tm" id="totT">0:00</span></div>
         <span class="liveInd liveOnly" id="liveInd">● 直播中</span>
         <span style="flex:1" class="liveOnly"></span>
         <button class="pbtn" id="volBtn" title="静音">🔊</button>
         <input type="range" class="volsl" id="vol" min="0" max="1" step="0.05" value="1">
-        <select id="speed" class="vodOnly"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+        <select id="speed" class="vodOnly replayOnly"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+        <button class="pbtn txt channelOnly" id="guideBtn" onclick="reopenChannelGuide()">节目单</button>
+        <button class="pbtn txt replayOnly" onclick="playLive(replay.channel)">回直播</button>
         <button class="pbtn txt vodOnly" id="epsBtn" title="选集" onclick="reopenEps()">选集</button>
         <div class="moreWrap"><button class="pbtn" id="moreBtn" title="更多">⋯</button>
           <div class="moreMenu" id="moreMenu">
@@ -249,6 +304,33 @@
         <div class="sourcebar" id="dSources"></div>
         <div class="epstitle">选集播放</div><div class="eps" id="dEps"></div>
       </div>
+      <section class="detail channelDetail" id="channelDetail" aria-labelledby="channelName">
+        <button class="close" id="channelClose" aria-label="关闭频道详情" onclick="closeDetail(true)">✕</button>
+        <div class="channelContent">
+          <header class="channelHead"><img id="channelLogo" alt="" onerror="this.hidden=true">
+            <div><span id="channelNumber"></span><h2 id="channelName"></h2></div>
+            <button id="channelLive">观看直播</button>
+          </header>
+          <div class="guideTitle"><h3>节目单</h3><small>北京时间 UTC+8</small></div>
+          <p id="guideNotice" role="status"></p>
+          <div class="guideDays" id="guideDays" role="group" aria-label="回看日期"></div>
+          <div class="guideTools" id="guideTools" hidden>
+            <form class="guideJump" id="guideJump"><label for="guideTime">指定时间</label>
+              <input type="time" id="guideTime" step="1" min="00:00:00" required>
+              <button type="submit">从此回看</button>
+            </form>
+            <details id="guideAdjust"><summary id="guideAdjustLabel">节目校时</summary>
+              <form class="guideJump guideAdjust" id="guideOffsetForm">
+                <label for="guideOffset">偏移（分钟）</label>
+                <input type="number" id="guideOffset" min="-1439" max="1439" step="any" value="0" required>
+                <button>保存</button>
+                <p>本台节目开场偏晚填正数，偏早填负数。填 0 可复原。仅用于按节目回看。</p>
+              </form>
+            </details>
+          </div>
+          <div id="guidePrograms" class="guidePrograms" aria-label="当日节目"></div>
+        </div>
+      </section>
       <div class="downloadPanel" id="downloadPanel"><button class="close" onclick="closeDownloads()">✕</button>
         <div class="downloadHead"><h2>下载队列</h2><span class="downloadSpeedSummary" id="downloadSpeedSummary"></span></div>
         <p class="note">依次下载淘星点播源。速度按最近约 8 秒写入文件的字节数计算。下载中目标目录会出现可播放的 .partial.ts，完成后生成 MP4。播放占用取流时，任务会等待。</p>
@@ -261,6 +343,7 @@
   <div class="scrim" id="scrim" onclick="toggleSide()"></div>
 </div>
 <script src="mpegts.js"></script>
+<script src="channel-guide.js"></script>
 <script>
 let channels=[], cats=[], films=[], player=null, curId=null, mode='live', reqSeq=0, curCat=null, curPage=1, curPages=1, filmsCache={};
 let curFilm=null, curEps=[], curEpIdx=0, vodBase=0, vodDur=0, dragging=false, curSpeed=1, isLiveNow=false, curPct=0, switching=false;
@@ -376,7 +459,7 @@ function renderDownloads(){
 function openDownloads(){ $('downloadPanel').classList.add('show'); $('downloadError').textContent=''; refreshDownloads(); }
 function closeDownloads(){ $('downloadPanel').classList.remove('show'); }
 function showStoppedForDownloads(){
-  $('ptitle').textContent=curFilm ? curFilm.title+' · '+(curEps[curEpIdx]?.playname||'') : '直播已停止';
+  $('ptitle').textContent=curFilm ? curFilm.title+' · '+(curEps[curEpIdx]?.playname||'') : replay ? replay.channel.name+' · 回看已停止' : '直播已停止';
   $('load').classList.remove('show'); $('hint').style.display='block';
   $('hint').textContent='播放已停止，下载队列会自动开始';
   STAGE.classList.remove('ui'); renderDownloads();
@@ -399,6 +482,12 @@ async function stopPlaybackForDownloads(){
 }
 function resumeStoppedPlayback(){
   if(!playbackStoppedForDownload) return;
+  if(replay){
+    const at=LS.get('txtv_state',null)?.replay?.at;
+    closeDownloads();
+    if(at) playChannelReplay(replay.channel,replay.days,at);
+    return;
+  }
   if(!curFilm){
     const c=channels.find(x=>x.channelId===curId) || LS.get('txtv_state',null)?.live;
     if(!c) return;
@@ -517,9 +606,10 @@ function saveProg(playid, ep, pct){ if(playid==null) return; const all=getProg()
 function resumePctFor(playid, ep){ const p=getProg()[playid]; if(!p||p.ep!==ep) return 0;   // 只有点的正是"最后看的那一集"才续播;别的集从头
   if(p.pct==null||p.pct<1||p.pct>=95) return 0; return Math.min(96,Math.floor(p.pct)); }       // 几乎没看/已看完 => 从头
 function saveState(){ const s={tab:mode};
-  if(playbackStoppedForDownload){ const prev=LS.get('txtv_state',null); if(prev?.vod) s.vod=prev.vod; else if(prev?.live) s.live=prev.live; s.stoppedForDownload=true; LS.set('txtv_state',s); return; }
+  if(playbackStoppedForDownload){ const prev=LS.get('txtv_state',null); if(prev?.vod) s.vod=prev.vod; else if(prev?.replay) s.replay=prev.replay; else if(prev?.live) s.live=prev.live; s.stoppedForDownload=true; LS.set('txtv_state',s); return; }
   if(curFilm){ const pct=vodDur?(Math.max(pendingResumeAt||0,vodBase+V.currentTime)/vodDur*100):0; s.vod={film:curFilm,eps:curEps,idx:curEpIdx,dur:vodDur,percent:pct,paused:vodUserPaused||pendingStartPaused};
     if(!isLiveNow && curFilm.playid!=null) saveProg(curFilm.playid, curEpIdx, pct); }
+  else if(replay){ s.replay={id:curId,at:Math.floor(Math.max(pendingResumeAt||0,vodBase+V.currentTime)),paused:vodUserPaused||pendingStartPaused}; }
   else if(curId&&isLiveNow){ const c=channels.find(x=>x.channelId===curId); if(c)s.live={id:c.channelId,link:c.link,name:c.name,index:c.index}; }
   LS.set('txtv_state',s); }
 async function restore(){ const s=LS.get('txtv_state',null);
@@ -535,6 +625,23 @@ async function restore(){ const s=LS.get('txtv_state',null);
       const target=vodDur?Math.max(0,savedPct/100*vodDur):0, base=vodDur?Math.floor(pct/100*vodDur):0;
       pendingResumeAt=target-base>3?target:0; pendingMargin=resumeMargin(target); pendingStartPaused=pauseOnce||!!s.vod.paused;
       fromRecovery=true; try{ playEpisode(pct); }finally{ fromRecovery=false; } } }
+  else if(s.replay){
+    const channel=channels.find(c=>c.channelId===s.replay.id);
+    renderChannels(channels);
+    if(!channel) return;
+    const my=detailSeq;
+    try{
+      const days=await fetchChannelGuide(channel);
+      if(my!==detailSeq || player) return;
+      if(!days.some(d=>d.start===guideDayStart(s.replay.at)) || s.replay.at>guideNow()){
+        openChannelDetail(channel,undefined,'上次回看已超出频道保留范围，请另选时间。'); return;
+      }
+      if(stopForDownloadsOnce || s.stoppedForDownload){
+        curId=channel.channelId; replay={channel,days}; vodBase=s.replay.at;
+        playbackStoppedForDownload=true; saveState(); showStoppedForDownloads(); if(stopForDownloadsOnce) openDownloads();
+      } else playChannelReplay(channel,days,s.replay.at,pauseOnce||s.replay.paused);
+    }catch(e){ if(my===detailSeq && !player) openChannelDetail(channel,s.replay.at); }
+  }
   else if(s.live&&s.live.id){ switchTab('live');
     if(stopForDownloadsOnce || s.stoppedForDownload){ curId=s.live.id; isLiveNow=true; playbackStoppedForDownload=true; s.stoppedForDownload=true; LS.set('txtv_state',s); showStoppedForDownloads(); if(stopForDownloadsOnce) openDownloads(); }
     else playLive({channelId:s.live.id,link:s.live.link,name:s.live.name,index:s.live.index}); }
@@ -551,13 +658,17 @@ function switchTab(m,deferCats=false){ mode=m; closeDetail(); saveState();
   else { if(!deferCats && !$('cats').children.length) loadCats(); }   // 恢复上次播放时先起流，侧栏分类请求等播放稳定后再做
 }
 // 直播
-function renderChannels(arr){ const L=$('listLive'); L.innerHTML='';
-  arr.forEach(c=>{ const d=document.createElement('div'); d.className='row'+(c.channelId===curId?' on':'');
-    const lg=c.link?`<img class="logo" loading="lazy" src="logo?link=${encodeURIComponent(c.link)}&v=3" onerror="this.classList.add('noimg')">`:'<span class="logo noimg"></span>';
-    d.innerHTML=`<span class="idx">${c.index||''}</span>${lg}<span class="nm">${c.name||'—'}</span>`;
-    d.onclick=()=>playLive(c); d.dataset.id=c.channelId; L.appendChild(d); }); }
+function renderChannels(arr){ const L=$('listLive'); L.replaceChildren();
+  arr.forEach(c=>{ const d=document.createElement('button'); d.className='row channelRow'+(c.channelId===curId?' on':'');
+    d.setAttribute('aria-controls','channelDetail'); d.setAttribute('aria-expanded',String(c.channelId===guideView?.channel.channelId));
+    const idx=document.createElement('span'), logo=document.createElement('img'), name=document.createElement('span');
+    idx.className='idx'; idx.textContent=c.index+1;
+    logo.className='logo'; logo.alt=''; logo.loading='lazy'; logo.onerror=()=>logo.classList.add('noimg');
+    if(c.link) logo.src='logo?link='+encodeURIComponent(c.link)+'&v=3'; else logo.classList.add('noimg');
+    name.className='nm'; name.textContent=c.name||'—'; d.append(idx,logo,name);
+    d.onclick=()=>openChannelDetail(c); d.dataset.id=c.channelId; L.appendChild(d); }); }
 $('q').oninput=e=>{const k=e.target.value.trim().toLowerCase(); renderChannels(k?channels.filter(c=>(c.name||'').toLowerCase().includes(k)):channels);};
-function playLive(c){ curId=c.channelId; curFilm=null; curEps=[]; mark(c.channelId); closeDetail();
+function playLive(c){ curId=c.channelId; curFilm=null; curEps=[]; replay=null; vodBase=0; vodDur=0; mark(c.channelId); closeDetail();
   startPlay(c.name,'stream/'+encodeURIComponent(c.channelId),true);
   pushRecent({key:'live:'+c.channelId,type:'live',channelId:c.channelId,link:c.link,name:c.name,index:c.index}); saveState(); }
 // 点播
@@ -594,7 +705,8 @@ function showRecent(){ const r=getRecent(); const L=$('listVod'); L.innerHTML=''
   if(!r.length){ L.innerHTML='<div class="muted">还没有播放记录</div>'; return; }
   r.forEach(it=>{ const el=document.createElement('div'); el.className='row';
     if(it.type==='live'){ const lg=`<img class="logo" src="logo?link=${encodeURIComponent(it.link||'')}&v=3" onerror="this.classList.add('noimg')">`;
-      el.innerHTML=`${lg}<span class="nm">${it.name}</span><span class="rk">直播</span>`; el.onclick=()=>{switchTab('live');playLive(it);}; }
+      el.innerHTML=`${lg}<span class="nm"></span><span class="rk"></span>`; el.querySelector('.nm').textContent=it.name; el.querySelector('.rk').textContent=it.at?'回看':'直播';
+      el.onclick=()=>{switchTab('live');openChannelDetail(channels.find(c=>c.channelId===it.channelId)||it,it.at);}; }
     else { const pic=it.film&&it.film.pic?`<img class="thumb" loading="lazy" src="poster?pic=${encodeURIComponent(it.film.pic)}&v=3" onerror="this.classList.add('noimg')">`:'<span class="thumb noimg"></span>';
       el.innerHTML=`${pic}<span class="nm">${it.title||it.film.title}</span><span class="rk">${it.epname||''}</span>`; el.onclick=()=>openDetail(it.film); }
     L.appendChild(el); }); }
@@ -674,7 +786,7 @@ function renderFilms(head,paging){ const L=$('listVod'); L.innerHTML='';
     const next=document.createElement('button'); next.textContent='下一页'; next.disabled=paging.page>=paging.pages; next.onclick=()=>selectCatPage(paging.page+1);
     const label=document.createElement('span'); label.textContent=`${paging.page} / ${paging.pages} 页`; p.append(prev,label,next); L.appendChild(p); } }
 let lastDetail=null, detailSeq=0;
-async function openDetail(f,sourceIndex=0){ const my=++detailSeq, selected=f.sources?.[sourceIndex]||f;
+async function openDetail(f,sourceIndex=0){ closeDetail(); const my=detailSeq, selected=f.sources?.[sourceIndex]||f;
   ++prefetchGeneration; clearTimeout(prefetchTimer);
   $('detail').classList.add('show'); $('dTitle').textContent=f.title; lastDetail=null;
   const cached=cachedDetail(selected.playid), fresh=cached && Date.now()-cached.at<DETAIL_FRESH_MS;
@@ -714,12 +826,19 @@ function renderDetail(){ if(!lastDetail)return; const {f,selected,sourceIndex,d,
     const q=document.createElement('button'); q.className='epqueue'; q.dataset.playid=selected.playid; q.dataset.index=i; q.title='加入下载队列';
     q.onclick=()=>enqueueEpisode(selected.playid,i,q);
     cell.append(b,q); E.appendChild(cell); }); syncEpisodeDownloadButtons(); }
-function reopenEps(){ if(lastDetail) renderDetail(); else if(curFilm) openDetail(curFilm); }
-function closeDetail(){ ++detailSeq; $('detail').classList.remove('show'); }
+function reopenEps(){ closeDetail(); if(lastDetail) renderDetail(); else if(curFilm) openDetail(curFilm); }
+function closeDetail(restoreFocus=false){
+  ++detailSeq;
+  const opener=guideView?.opener;
+  if(restoreFocus && guideView?.fromDrawer && inDrawer()) setSide(false);
+  if(guideView) $('listLive').querySelector('[aria-expanded=true]')?.setAttribute('aria-expanded','false');
+  guideView=null; $('channelDetail').classList.remove('show'); $('detail').classList.remove('show');
+  if(restoreFocus && opener?.isConnected) opener.focus({preventScroll:true});
+}
 // —— 点播播放(按 percent 取流)+ 上/下集 ——
 const savedTranscodeFallback=LS.get('txtv_transcode_v1',[]);
 const transcodeFallback=new Set(Array.isArray(savedTranscodeFallback)?savedTranscodeFallback.slice(-32):[]);
-function playEpisode(percent){ const ep=curEps[curEpIdx]; if(!ep)return; curId=ep.channelId; vodDur=ep.duration||0;
+function playEpisode(percent){ const ep=curEps[curEpIdx]; if(!ep)return; replay=null; curId=ep.channelId; vodDur=ep.duration||0;
   vodBase=vodDur?Math.floor(percent/100*vodDur):0; curPct=percent;
   const title=(curFilm.title||'')+' · '+ep.playname; window.playTitle=title;
   const url=`vod-stream?channelId=${encodeURIComponent(ep.channelId)}&ip=${ep.ip}&port=${ep.port}&percent=${percent}&dur=${vodDur||0}&mode=${ep.sourceMode===0?0:1}&transcode=${transcodeFallback.has(ep.channelId)?1:0}`;   // 带上时长:服务端据此在源断开时无缝续接,并区分'源断了'与'真到片尾'
@@ -739,15 +858,18 @@ function toggleSide(){ const c=!APP.classList.contains('collapsed'); setSide(c);
 try{ if(layoutMode()==='desk' && localStorage.getItem('txtv_side')==='1') setSide(true); }catch(e){}
 let activeStreamSid='', waitTimer=null, lastPlayedTime=0, pendingStartPaused=false, vodUserPaused=false, networkFailedSid='';
 function clearWaitTimer(){ if(waitTimer){ clearTimeout(waitTimer); waitTimer=null; } }
-function startPlay(title,url,isLive){ activeStreamSid=Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+function startPlay(title,url,isLive,keepPaused=false){ activeStreamSid=Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+  const sid=activeStreamSid;
+  clearTimeout(seekTimer); seekTarget=null; dragging=false;
   networkFailedSid='';
   playbackStoppedForDownload=false;
   const streamUrl=new URL(url,location.href); streamUrl.searchParams.set('sid',activeStreamSid); url=streamUrl.href;
-  isLiveNow=isLive; livePauseStartedAt=0; window.curUrl=url; window.playTitle=title; streamStartedAt=Date.now(); userAction(); cancelRecovery(); clearWaitTimer(); lastPlayedTime=0; switching=true; setTimeout(()=>{switching=false;},3000); if(typeof wdStall!=='undefined'){wdStall=0;wdLast=0;}
+  isLiveNow=isLive; livePauseStartedAt=0; window.curUrl=url; window.playTitle=title; streamStartedAt=Date.now(); userAction(); cancelRecovery(); clearWaitTimer(); lastPlayedTime=0; switching=true; setTimeout(()=>{if(sid===activeStreamSid)switching=false;},3000); if(typeof wdStall!=='undefined'){wdStall=0;wdLast=0;}
+  if(keepPaused) pendingStartPaused=true;
   if(!isLive && pendingStartPaused) vodUserPaused=true;  // 恢复保存的暂停状态；解码器自行暂停不等于用户暂停
   $('hint').style.display='none'; $('ptitle').textContent=title; $('load').classList.add('show'); $('loadtx').textContent='正在连接…';
   if(inDrawer()) setSide(true);   // 抽屉模式(横屏手机/全屏中):一开始播放就把抽屉收起来
-  STAGE.classList.toggle('vod',!isLive); STAGE.classList.toggle('live',isLive);
+  STAGE.classList.toggle('vod',!isLive&&!replay); STAGE.classList.toggle('live',isLive); STAGE.classList.toggle('replay',!!replay); STAGE.classList.remove('unavailable');
   if(player){try{player.destroy()}catch(e){}player=null;}
   // 直播和点播都是"连续流"(点播靠 percent 重启来跳转),统一用 isLive:true 避免 VOD 模式的 range 请求/缓冲上限关连接
   player=mpegts.createPlayer({type:'mpegts',isLive:true,url:url},
@@ -766,9 +888,17 @@ function startPlay(title,url,isLive){ activeStreamSid=Date.now().toString(36)+Ma
   if(!isLive && !pendingResumeAt){ pendingResumeAt = vodBase + 0.1;
     pendingMargin = curEps[curEpIdx]?.sourceMode===0 ? 12 : START_PREBUFFER; }  // 旧点播原片起播后曾连续 11 秒断供，先跨过首轮冷启动空窗
   V.oncanplay=()=>{ if(!pendingResumeAt) $('load').classList.remove('show'); switching=false; V.playbackRate=isLive?1:curSpeed;
-    if(!isLive){$('totT').textContent=fmt(vodDur); $('seek').max=vodDur||1000; updateSeekBar();}};
-  const sid=activeStreamSid;
-  player.on(mpegts.Events.ERROR,(a,b)=>{ if(sid!==activeStreamSid) return; console.warn('mpegts error',a,b);
+    if(!isLive) updateSeekBar();};
+  player.on(mpegts.Events.ERROR,(a,b,info)=>{ if(sid!==activeStreamSid) return; console.warn('mpegts error',a,b);
+    if(replay && [409,416,422].includes(info?.code)){
+      cancelRecovery(); pendingResumeAt=0; clearWaitTimer(); const failed=player; player=null; failed?.destroy();
+      $('loadtx').textContent=info.code===416?'回看已过期，请从节目单选择其他日期':'该时刻暂无录像，可在节目单中另选时间';
+      if(info.code===409) jget('api/streamstate').then(({replayGap})=>{
+        if(sid===activeStreamSid && replayGap?.sid===sid)
+          $('loadtx').textContent=broadcastClock(replayGap.requested)+' 缺档，片源返回了 '+broadcastStamp(replayGap.actual).slice(5,10)+' '+broadcastClock(replayGap.actual)+' 附近的录像。请另选时刻。';
+      }).catch(()=>{});
+      $('load').classList.add('show'); STAGE.classList.add('ui','unavailable'); return;
+    }
     if(!isLive && (b===mpegts.ErrorDetails.MEDIA_CODEC_UNSUPPORTED || b===mpegts.ErrorDetails.MEDIA_FORMAT_UNSUPPORTED)){ if(fallbackToTranscode()) return; }
     if(a===mpegts.ErrorTypes.MEDIA_ERROR && b===mpegts.ErrorDetails.MEDIA_MSE_ERROR){ onMediaFailure(b); return; }
     if(a===mpegts.ErrorTypes.NETWORK_ERROR){ onNetworkFailure(sid); return; }
@@ -803,11 +933,11 @@ if(isTouch){
     if(!tS.mode){ if(Math.hypot(dx,dy)<12) return;
       if(inDrawer() && tS.x-tS.rect.left<28 && dx>0){ tS.mode='drawer'; setSide(false); }   // 左边缘右滑:拉出抽屉
       else if(!player) tS.mode='none';
-      else if(Math.abs(dx)>Math.abs(dy)) tS.mode=(isLiveNow||!vodDur)?'none':'seek';
+      else if(Math.abs(dx)>Math.abs(dy)) tS.mode=(isLiveNow||(!vodDur&&!replay))?'none':'seek';
       else tS.mode='vol'; }
-    if(tS.mode==='seek'){ const target=Math.max(0,Math.min(vodDur-1, tS.pos + dx/tS.rect.width*240));   // 整个屏宽=4分钟
-      tS.target=target; dragging=true; $('seek').value=target; $('curT').textContent=fmt(target); updateSeekBar(); flashUI();
-      const d=target-tS.pos; pop((d>=0?'⏩ +':'⏪ −')+fmt(Math.abs(d))+'   '+fmt(target),1500); }
+    if(tS.mode==='seek'){ const target=limitSeek(tS.pos + dx/tS.rect.width*240);   // 整个屏宽=4分钟
+      tS.target=target; dragging=true; $('seek').value=target; $('curT').textContent=seekClock(target); updateSeekBar(); flashUI();
+      const d=target-tS.pos; pop((d>=0?'⏩ +':'⏪ −')+fmt(Math.abs(d))+'   '+seekClock(target),1500); }
     else if(tS.mode==='vol'){ setVolAbs(tS.vol - dy/(tS.rect.height*0.7)); }   // 上滑变大:7成屏高=0→100%
     e.preventDefault(); },{passive:false});
   STAGE.addEventListener('touchend',e=>{ if(!tS) return; const s=tS; tS=null; e.preventDefault();   // 阻止浏览器再合成 click/dblclick(桌面那套点击逻辑不重复触发)
@@ -816,7 +946,7 @@ if(isTouch){
     if(Date.now()-s.t>350) return;                       // 长按:不动作
     const now=Date.now(), x=e.changedTouches[0].clientX-s.rect.left;
     if(now-tapT<320){ tapT=now; clearTimeout(tapTimer); tapTimer=null;   // 双击/连点:按落点在左/右半屏决定方向,连点累加(seekBy 自带合并,停手后一次取流)
-      if(player&&!isLiveNow&&vodDur){ seekBy(x<s.rect.width/2?-15:15); const d=seekTarget-(vodBase+V.currentTime); pop((d>=0?'⏩ +':'⏪ −')+fmt(Math.abs(d)),900); }
+      if(player&&!isLiveNow&&(vodDur||replay)){ const d=x<s.rect.width/2?-15:15; seekBy(d); pop((d>0?'⏩ +':'⏪ −')+fmt(Math.abs(d)),900); }
       return; }
     tapT=now; clearTimeout(tapTimer);
     tapTimer=setTimeout(()=>{ tapTimer=null; if(player){ togglePP(); flashUI(); } },320); },{passive:false});   // 单击:等320ms确认不是双击,再暂停/播放
@@ -837,12 +967,13 @@ function togglePP(){ if(!player)return; if(V.paused){
       startPlay(window.playTitle||$('ptitle').textContent,window.curUrl,true); $('loadtx').textContent='回到直播…'; livePauseStartedAt=0; return;
     }
     V.play();
-  }else { vodUserPaused=!isLiveNow; if(pendingResumeAt) pendingStartPaused=vodUserPaused; V.pause(); } }
+  }else { vodUserPaused=!isLiveNow; if(pendingResumeAt) pendingStartPaused=vodUserPaused; V.pause(); }
+  if(!isLiveNow)saveState(); }
 $('ppBtn').onclick=togglePP;
 V.addEventListener('play',()=>{ if(!pendingResumeAt) vodUserPaused=false; if(isLiveNow)livePauseStartedAt=0; $('ppBtn').textContent='⏸'; });
 V.addEventListener('pause',()=>{ // 也接住系统媒体键的暂停；换流、预缓冲和解码错误触发的暂停不改变用户意图。
   if(player&&!isLiveNow&&!V.error&&!V.ended&&!switching&&!recovering&&!pendingResumeAt) vodUserPaused=true;
-  $('ppBtn').textContent='▶'; if(curFilm&&!isLiveNow)saveState(); });
+  $('ppBtn').textContent='▶'; if((curFilm||replay)&&!isLiveNow)saveState(); });
 $('speed').onchange=e=>{ curSpeed=parseFloat(e.target.value); V.playbackRate=curSpeed; };
 $('fsBtn').onclick=toggleFS;
 function fsEl(){ return document.fullscreenElement||document.webkitFullscreenElement||null; }
@@ -888,10 +1019,17 @@ updVolIcon();
 function setVolAbs(v){ applyVol(v); pop('🔊 '+Math.round(curVol*100)+'%'); }
 function setVol(delta){ setVolAbs(curVol+delta); }
 let saveTimer=null, lastSave=0;
-function updateSeekBar(){ if(isLiveNow||!curFilm)return; const dur=vodDur||1;
+function seekBounds(){ return replay ? replayBounds() : {start:0,end:vodDur||1}; }
+function limitSeek(at){ const {start,end}=seekBounds(); return Math.max(start,Math.min(replay?end:end-1,at)); }
+function seekClock(at){ return replay ? broadcastClock(at) : fmt(at); }
+function updateSeekBar(){ if(isLiveNow||(!curFilm&&!replay))return;
+  const {start,end}=seekBounds(), dur=Math.max(1,end-start);
   const cur=dragging?parseFloat($('seek').value||0):(vodBase+V.currentTime);
-  const played=Math.max(0,Math.min(100,cur/dur*100));
-  const buf=Math.max(played,Math.min(100,(vodBase+bufferedEndAt(cur-vodBase))/dur*100));
+  $('seek').min=start; $('seek').max=end; $('seek').value=cur;
+  $('curT').textContent=seekClock(cur); $('totT').textContent=seekClock(end);
+  $('seek').setAttribute('aria-valuetext',seekClock(cur));
+  const played=Math.max(0,Math.min(100,(cur-start)/dur*100));
+  const buf=Math.max(played,Math.min(100,(vodBase+bufferedEndAt(cur-vodBase)-start)/dur*100));
   // 蓝=已播放 / 白=已缓冲未播 / 灰=未缓冲
   $('seek').style.background='linear-gradient(to right, var(--acc) 0 '+played+'%, rgba(255,255,255,.9) '+played+'% '+buf+'%, rgba(255,255,255,.28) '+buf+'% 100%)'; }
 function bufferedEndAt(t){
@@ -900,35 +1038,42 @@ function bufferedEndAt(t){
 }
 V.addEventListener('progress',updateSeekBar);
 V.addEventListener('timeupdate',()=>{ if(!V.paused && V.currentTime>lastPlayedTime+0.05 && !recovering && !pendingResumeAt){ clearWaitTimer(); $('load').classList.remove('show'); } lastPlayedTime=V.currentTime;
-  if(!dragging&&curFilm&&!isLiveNow){ const pos=vodBase+V.currentTime; if(recoverTimes && pos>recoverPos+10){ recoverTimes=0; }  // 播放真往前推进了 => 上次中断已恢复,重置恢复计数(原地循环重取因为没进展不会被清,最终触发上限停下)
-  $('seek').value=pos; $('curT').textContent=fmt(pos); updateSeekBar();
+  if(!dragging&&(curFilm||replay)&&!isLiveNow){ const pos=vodBase+V.currentTime; if(recoverTimes && pos>recoverPos+10){ recoverTimes=0; }
+  if(replay) $('ptitle').textContent=replayTitle(pos);
+  updateSeekBar();
   const now=Date.now(); if(now-lastSave>3000){ lastSave=now; saveState(); } } });   // 节流:播放中每3秒真正存一次进度(原来是防抖,播放中永不触发)
-$('seek').addEventListener('input',()=>{ dragging=true; $('curT').textContent=fmt($('seek').value); updateSeekBar(); flashUI(); });
+$('seek').addEventListener('input',()=>{ dragging=true; updateSeekBar(); flashUI(); });
 $('seek').addEventListener('change',()=>{ dragging=false; commitSeek(parseFloat($('seek').value)); });
-$('seek').addEventListener('mousemove',e=>{ if(isLiveNow||!vodDur){ $('seekTip').style.display='none'; return; }
+$('seek').addEventListener('mousemove',e=>{ if(isLiveNow||(!vodDur&&!replay)){ $('seekTip').style.display='none'; return; }
   const r=$('seek').getBoundingClientRect(); const frac=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
-  const t=$('seekTip'); t.textContent=fmt(frac*vodDur); t.style.left=e.clientX+'px'; t.style.top=(r.top-9)+'px'; t.style.display='block'; });
+  const {start,end}=seekBounds(), t=$('seekTip'); t.textContent=seekClock(start+frac*(end-start)); t.style.left=e.clientX+'px'; t.style.top=(r.top-9)+'px'; t.style.display='block'; });
 $('seek').addEventListener('mouseleave',()=>{ $('seekTip').style.display='none'; });
 function bufferedVideoTime(absSec){ const t=absSec-vodBase;
   for(let i=0;i<V.buffered.length;i++) if(t>=V.buffered.start(i)+0.05 && t<=V.buffered.end(i)-0.05) return t;
   return null; }
-function commitSeek(absSec){ if(!curFilm||!vodDur)return; absSec=Math.max(0,Math.min(vodDur-1,absSec));
+function commitSeek(absSec){ if(!replay&&(!curFilm||!vodDur))return; absSec=limitSeek(absSec);
   const local=bufferedVideoTime(absSec);
-  if(local!=null){ V.currentTime=local; saveState(); return; }  // 真正缓冲内:精确无缝
+  if(local!=null && !pendingResumeAt){ V.currentTime=local; saveState(); return; }  // 真正缓冲内:精确无缝
+  if(replay){ startReplayAt(absSec,vodUserPaused||pendingStartPaused); saveState(); return; }
   // 缓冲外:整数百分点重取。前进时保证新起点严格晚于当前位置,绝不后退(整数粒度下宁可多进一点也不倒退)
   const curAbs=vodBase+V.currentTime; let pct=Math.round(absSec/vodDur*100);
   if(absSec>curAbs){ while(pct/100*vodDur<=curAbs+1 && pct<96) pct++; }
   playEpisode(Math.max(0,Math.min(96,pct))); saveState(); }
 let seekTarget=null, seekTimer=null;
-function seekBy(delta){ if(isLiveNow||!curFilm||!vodDur)return; flashUI();
+function seekBy(delta){ if(isLiveNow||(!replay&&(!curFilm||!vodDur)))return; flashUI();
   const base=(seekTarget!=null)?seekTarget:(vodBase+V.currentTime);
-  seekTarget=Math.max(0,Math.min(vodDur-1,base+delta));
-  dragging=true; $('seek').value=seekTarget; $('curT').textContent=fmt(seekTarget); updateSeekBar();  // 立即视觉反馈,先不取流
+  seekTarget=limitSeek(base+delta);
+  dragging=true; $('seek').value=seekTarget; updateSeekBar();  // 立即视觉反馈,先不取流
   if(bufferedVideoTime(seekTarget)!=null){ const t=seekTarget; seekTarget=null; dragging=false; clearTimeout(seekTimer); commitSeek(t); return; }
   clearTimeout(seekTimer); seekTimer=setTimeout(()=>{ const t=seekTarget; seekTarget=null; dragging=false; commitSeek(t); },800); }   // 800ms:连按方向键合并成停手后的一次重取。每次重取都是一路全新P2P取流,高频start/stop会毒死原生引擎,所以宁可晚一点也不要churn
 // —— 键盘 ——
 document.addEventListener('keydown',e=>{
-  const t=document.activeElement; if(t&&(t.tagName==='INPUT'||t.tagName==='SELECT'||t.tagName==='TEXTAREA'))return;
+  const t=document.activeElement;
+  if(guideView){
+    if(e.code==='Escape'){ closeDetail(true); e.preventDefault(); }
+    return;
+  }
+  if(t&&(t.tagName==='INPUT'||t.tagName==='SELECT'||t.tagName==='TEXTAREA'||(t.tagName==='BUTTON'&&e.code==='Space')))return;
   if(e.code==='Escape'){
     if($('detail').classList.contains('show')){ closeDetail(); e.preventDefault(); return; }   // ESC 关选集,等同点✕
     if($('moreMenu').classList.contains('show')){ $('moreMenu').classList.remove('show'); e.preventDefault(); return; }
@@ -985,6 +1130,7 @@ function doRecover(){   // 断流/解码错误:先从当前位置重取续播;�
   const pos = isLiveNow ? 0 : Math.max(pendingResumeAt||0, vodBase + V.currentTime);
   recoverTimer=setTimeout(()=>{ recoverTimer=null; fromRecovery=true; try{
     if(isLiveNow){ startPlay(window.playTitle||$('ptitle').textContent, window.curUrl, true); }
+    else if(replay){ pendingResumeAt=0; startReplayAt(pos,vodUserPaused||pendingStartPaused); }
     else if(curFilm){ const pct=vodDur?Math.max(curPct,Math.min(96,Math.floor(pos/vodDur*100))):0;
       const newBase=vodDur?Math.floor(pct/100*vodDur):0;
       pendingResumeAt = (pos-newBase>3) ? pos : 0; pendingMargin = resumeMargin(pos); pendingStartPaused=vodUserPaused;   // 保留用户暂停意图，后台恢复不能擅自续播
@@ -1015,7 +1161,7 @@ V.addEventListener('error', ()=>{ if(!isLiveNow && V.error && V.error.code===4 &
   if(!recovering && !switching) onMediaFailure('video error'); });   // 重复解码错误改走转码,并记录错误码以便区分源故障
 V.addEventListener('ended', async ()=>{   // 浏览器播完可能只是原生进程断了；服务端确认片尾后才切集。
   if(!player||recovering||switching) return;
-  if(isLiveNow){ doRecover(); return; }   // 直播没有片尾：旧缓存用完就重取当前直播，不能停在同一段反复播放。
+  if(isLiveNow||replay){ doRecover(); return; }
   if(!curFilm||!vodDur) return;
   const sid=activeStreamSid;
   try{ const st=await jget('api/streamstate');
@@ -1090,7 +1236,7 @@ function hasBufferedGapAfter(time){
   return false;
 }
 setInterval(()=>{
-  if(!pendingResumeAt || !player || isLiveNow || !curFilm || recovering) return;
+  if(!pendingResumeAt || !player || isLiveNow || (!curFilm&&!replay) || recovering) return;
   const bufEndAbs = V.buffered.length ? vodBase+V.buffered.end(V.buffered.length-1) : vodBase;
   const now=Date.now();
   if(bufEndAbs>resumeLastBuf+0.2){ resumeLastBuf=bufEndAbs; resumeLastGrow=now; }        // 数据在流动
@@ -1137,7 +1283,7 @@ setInterval(()=>{
 }, 500);
 
 let drainChecking=false, dryStart=0;   // dryStart:缓冲见底且源不出数据的起始时刻。短暂不出数据是P2P常态,必须等,不能立刻重取(重取=churn=把引擎搞坏)
-setInterval(async ()=>{ if(player && !isLiveNow && curFilm){   // 暂停时也要上报缓冲量和暂停状态，供服务端填库并探测断源
+setInterval(async ()=>{ if(player && !isLiveNow && (curFilm||replay)){   // 暂停时也要上报缓冲量和暂停状态，供服务端填库并探测断源
   const bufEndAbs = V.buffered.length ? vodBase+V.buffered.end(V.buffered.length-1) : vodBase;
   // 恢复等待期间按"目标位置之后还有多少"上报(否则服务端会以为缓冲已满而停止供数,永远等不到目标)
   const a = pendingResumeAt ? Math.max(0,bufferedEndAt(pendingResumeAt-vodBase)-(pendingResumeAt-vodBase))
@@ -1165,6 +1311,7 @@ setInterval(async ()=>{ if(player && !isLiveNow && curFilm){   // 暂停时也�
   }
 } }, 2000);  // 有播放器(观看会话中,含暂停)就保活;暂停/浏览空闲则由空闲定时器回收
 window.addEventListener('pagehide',()=>{ saveState(); if(activeStreamSid) navigator.sendBeacon('api/leave?sid='+encodeURIComponent(activeStreamSid)); });
+setInterval(refreshGuideClock,15000);
 boot();
 </script>
 </body></html>

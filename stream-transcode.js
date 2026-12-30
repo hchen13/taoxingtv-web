@@ -1,11 +1,11 @@
-function buildTranscodeArgs(sourceUrl, isLive, skipSec, tsOffsetSec, transcodeVod=false, copyLive=false) {
+function buildTranscodeArgs(sourceUrl, isLive, skipSec, tsOffsetSec, transcodeVod=false, copyLive=false, replay=false) {
   const rec = isLive ? ['-reconnect','1','-reconnect_streamed','1','-reconnect_on_network_error','1','-reconnect_delay_max','4'] : [];
   const rate = isLive ? ['-readrate','1.0','-readrate_catchup','4.0','-readrate_initial_burst','15'] : [];
-  const venc = isLive
+  const venc = isLive || replay
     ? copyLive ? ['-c:v','copy'] : ['-c:v','h264_videotoolbox','-realtime','1','-b:v','8M','-g','60','-pix_fmt','yuv420p']
     : transcodeVod ? ['-c:v','h264_videotoolbox','-q:v','50','-maxrate','1500k','-bufsize','3M','-g','60','-pix_fmt','yuv420p']
                    : ['-c:v','copy'];
-  const aenc=(!isLive&&!transcodeVod) ? ['-c:a','copy'] : ['-c:a','aac','-b:a','160k','-ac','2'];
+  const aenc=(!isLive&&!replay&&!transcodeVod) ? ['-c:a','copy'] : ['-c:a','aac','-b:a','160k','-ac','2'];
   const rwto = isLive ? ['-rw_timeout','30000000'] : [];
   const seek = skipSec>0.05 ? ['-ss',skipSec.toFixed(3)] : [];
   const tsoff = tsOffsetSec>0.05 ? ['-output_ts_offset',tsOffsetSec.toFixed(3)] : [];

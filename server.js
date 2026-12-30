@@ -11,6 +11,7 @@ const { pinyin } = require('pinyin-pro');
 const { DownloadQueue } = require('./download-queue');
 const { DeadPortRestartPolicy } = require('./stream-recovery');
 const { buildTranscodeArgs } = require('./stream-transcode');
+const { parseChannelGuide, replayChannel, inReplayWindow, replayStart, firstReplayClip } = require('./channel-guide');
 const { VodBuffer, TransportClock } = require('./vod-buffer');
 const { emulatorNetworkEnv } = require('./direct-network');
 // 日志带本地时间戳:排查"何时断源/续接花了多久/前端何时重取"必须有时序
@@ -38,11 +39,11 @@ async function readDevFile(dev){
   } catch(e){ return null; }
 }
 // 直播继续硬件转码；点播原片可浏览器解码时只转封装，保留低开销与原生供数速度。
-function spawnTranscode(srcPort, isLive, skipSec, tsOffsetSec, transcodeVod=false, copyLive=false){
+function spawnTranscode(srcPort, isLive, skipSec, tsOffsetSec, transcodeVod=false, copyLive=false, replay=false){
   // 直播:开 ffmpeg 底层重连,扛 P2P 抖动。
   // 点播:不开重连。点播源的 HTTP 连接只在两种情况下结束:内容真到结尾,或它的 P2P 会话被 vodStop 掉。
   // 连接断了由 serveStream 的 onSegEnd 负地续接(重新 vodStart + -ss 跳过重叠),ffmpeg 自己不重连。
-  const args=buildTranscodeArgs('http://127.0.0.1:'+srcPort+'/',isLive,skipSec,tsOffsetSec,transcodeVod,copyLive);
+  const args=buildTranscodeArgs('http://127.0.0.1:'+srcPort+'/',isLive,skipSec,tsOffsetSec,transcodeVod,copyLive,replay);
   const ff=spawn(FFMPEG,args,{stdio:['ignore','pipe','pipe']});
   let errbuf='';
   ff.stderr.on('data',d=>{ errbuf=(errbuf+d.toString()).slice(-1000); });
@@ -82,6 +83,7 @@ async function cachedVod(key, ttlMs, load, staleMs=0){
 // current: 当前活动流。token=递增唯一标识(不用端口,端口会复用);ended=收到tellMessage(2)真结束;ffExited=ffmpeg已退出
 let current={ token:0, chid:null, port:null, ff:null, ended:false, ffExited:false, starting:false, sid:null };
 let endedVod={sid:'',at:0};  // 已确认结束的点播会话及实际送达片尾；App 退出后仍供页面按 sid 核对
+let lastReplayGap=null;
 let curBuf=0, curPaused=false, curBufAt=0, curPosAbs=0;  // 当前播放会话的缓冲深度、暂停状态和播放位置
 let lastActivity=Date.now();
 let activeLogins=0;
@@ -257,7 +259,15 @@ let prematureCount=0, prematureLabel='';   // 连续"有数据但很快提前结
 let reqSeq=0;   // 请求序号:用户连按方向键时会连发多个取流请求,只有最新的才该触达原生。
                 // 旧请求若也去 vodStart 再被抛弃,就是"起流->没出数据->停掉"的高频churn,实测6次就能毒死P2P引擎
 const MAX_START_TRIES = 2;     // 常态最多两次原生取流；仅首次冷启动尚未成功出流时增加一次，避免重试 churn 毒死 P2P。
+async function readReplayClip({pid,startedMs}){
+  if(!Number.isInteger(pid) || !Number.isFinite(startedMs)) return null;
+  // 播放端口本身只给 TS。原生取流日志会报告实际选到的录像片段，在本次启动时间之后只读第一条。
+  const log=await adb(['logcat','-b','main','-v','epoch','--pid='+pid,'-T',(startedMs/1000).toFixed(3),
+    '-m','1','-e','Sent loading clip ts:', '-s','antV3A'], {timeout:9000});
+  return firstReplayClip(log,startedMs);
+}
 function serveStream(req, res, playFn, label, isLive, nearEndVod, vod){
+  const replay = !!vod?.replayAt;
   const requestedAt=Date.now();
   const mySeq = ++reqSeq;   // 同步取号(在排队之前),后来者会让先来者作废
   const mySid=typeof req.query.sid==='string' ? req.query.sid.slice(0,64) : '';
@@ -281,9 +291,9 @@ function serveStream(req, res, playFn, label, isLive, nearEndVod, vod){
       // 等上一路 P2P 会话真正 stop 完再起新流,并给原生引擎一点收尾时间(settle),否则快速重取(seek)可能拿到不出数据的死端口
       if(hadStream){ try{ if(script) await script.exports.stop(); }catch(e){} await sleep(700); }
 
-      const firstByteMs = 12000;   // 首字节耐心:实测健康时 2.5-3.5 秒出数据,12秒已是3倍余量。
+      const firstByteMs = 12000 + (vod?.skip || 0)*1000;   // 回看在输出首帧前还需读过片段内的余数。
       // (曾设成30秒想"更有耐心",结果每次失败都要干等30秒、拖慢每一次拖进度,是过度矫正)
-      let ff=null, myPort=0, buffered=null, deadPortCount=0;
+      let ff=null, myPort=0, buffered=null, deadPortCount=0, archiveRejected=false;
       const maxStartTries=startupWarmup()?3:MAX_START_TRIES;
       for(let attempt=1; attempt<=maxStartTries && !aborted; attempt++){
         if(state!=='ready' || !script) throw new Error('取流引擎已断开，正在重新连接');
@@ -293,6 +303,7 @@ function serveStream(req, res, playFn, label, isLive, nearEndVod, vod){
         if(state!=='ready' || !script) throw new Error('取流引擎已断开，正在重新连接');
         if(aborted) break;
         if(!r || !r.port || r.port<=0){   // -1000 = 没挂表/没授权(hint_master_or_option_error),不是内容问题
+          if(replay && r?.port!==-1000){ archiveRejected=true; break; }
           console.log('['+label+'] play 返回坏端口('+(r&&r.port)+') 重试 '+attempt+'/'+maxStartTries);
           if(r&&r.port===-1000 && attempt===1 && startupWarmup()){
             // 刚自动登录的取流核心可能还在异步初始化；此时重挂表会和 App 自己的启动流程并发。
@@ -304,14 +315,17 @@ function serveStream(req, res, playFn, label, isLive, nearEndVod, vod){
           await sleep(800); continue;
         }
         const port=r.port;
+        const clipCheck=replay ? readReplayClip(r) : null;
         await adb(['forward','tcp:'+port,'tcp:'+port],{required:true});
         let cand=null, gotData=false, engineLost=false;
         // 同一端口最多就地重开3次:刚 vodStart 到新位置时P2P往往还没下载够,读到尽头会被当成EOF。
         // 就地重开 ffmpeg 不碰原生会话(零churn),等几秒让P2P追上来,比"拆掉整路重来"便宜得多也稳得多
         for(let sub=1; sub<=3 && !aborted; sub++){
-        cand=spawnTranscode(port, isLive, 0, 0, !!(vod&&vod.transcode), !!(vod&&vod.copyLive));
+        cand=spawnTranscode(port, isLive, vod?.skip || 0, 0, !!vod?.transcode, !!vod?.copyLive, replay);
         // 健康门限:等首字节。出数据=活端口;超时/即时退出=死端口,清理后重取
-        const buf=[]; const collect=(d)=>buf.push(d); let onFirst, onCandExit, timer, watch;
+        const buf=[]; let initialBytes=0;
+        const collect=d=>{buf.push(d); initialBytes+=d.length; if(initialBytes>=8*1024*1024) cand.stdout.pause();};
+        let onFirst, onCandExit, timer, watch;
         gotData = await new Promise(resolve=>{
           timer=setTimeout(()=>resolve(false), firstByteMs);
           watch=setInterval(()=>{ if(state!=='ready'||!script){ engineLost=true; resolve(false); } },250);
@@ -325,7 +339,21 @@ function serveStream(req, res, playFn, label, isLive, nearEndVod, vod){
         cand.stdout.removeListener('data', onFirst); cand.removeListener('exit', onCandExit);
         if(engineLost){ try{cand.kill('SIGKILL');}catch(e){} await adb(['forward','--remove','tcp:'+port]); throw new Error('取流引擎崩溃，正在重新连接'); }
         if(gotData && !aborted){
+          if(clipCheck){
+            const actual=await clipCheck;
+            // 原生可能在首帧后才报告一两个预取片段。大幅跳到别的时段才判为缺档。
+            if(actual && Math.abs(actual-vod.anchor)>60){
+              console.log('['+label+'] 回看缺档 requested='+vod.replayAt+' nativeClip='+actual);
+              lastReplayGap={sid:mySid,requested:vod.replayAt,actual};
+              cand.kill('SIGKILL');
+              try{ if(script) await script.exports.stop(); }catch(e){}
+              await adb(['forward','--remove','tcp:'+port]);
+              current={token:myToken,chid:null,port:null,ff:null,ended:false,ffExited:false,starting:false,sid:null};
+              res.status(409).end('片源返回了其他时段的录像'); return;
+            }
+          }
           console.log('['+label+'] 首包到达 总计 '+(Date.now()-requestedAt)+'ms,本次取流 '+(Date.now()-playStarted)+'ms');
+          cand.stdout.pause();  // 直到 wire 接过 stdout 再继续读，保留核对录像期间的全部首包。
           cand.stdout.removeListener('data', collect);
           ff=cand; myPort=port; buffered=buf;
           if(sub>1) console.log('['+label+'] 同端口第'+sub+'次重开ffmpeg后出数据');
@@ -349,7 +377,7 @@ function serveStream(req, res, playFn, label, isLive, nearEndVod, vod){
         current={token:myToken, chid:null, port:null, ff:null, ended:false, ffExited:false, starting:false, sid:null};
         // 前端等不及先走了,但本次确实遇到过死端口=引擎已坏。必须在这里也自愈,否则前端反复重试、
         // 每次都走abort分支跳过自愈 -> 引擎一直毒着 -> 用户看到"播放中断"。正常seek不会有死端口,不会误触发
-        if(deadPortCount>0 && state==='ready'){
+        if(!replay && deadPortCount>0 && state==='ready'){
           if(shouldRestartAfterDeadPort(deadPortCount, nearEndVod)){
             console.log('['+label+'] 客户端已放弃且死端口持续出现 -> 冷重启App自愈');
             needColdRestart=true; await detachAgent();
@@ -359,6 +387,7 @@ function serveStream(req, res, playFn, label, isLive, nearEndVod, vod){
       }
       if(!ff){   // 多次重取都失败,放弃(前端会收到502后自行再试)
         current={token:myToken, chid:null, port:null, ff:null, ended:false, ffExited:false, starting:false, sid:null};
+        if(replay){ res.status(archiveRejected?422:503).end(archiveRejected?'该时刻暂无可用录像':'回看片源暂时无响应'); return; }
         let restarting=false;
         if(state==='ready'){
           if(deadPortCount>0 && !shouldRestartAfterDeadPort(deadPortCount, nearEndVod)){
@@ -396,7 +425,7 @@ function serveStream(req, res, playFn, label, isLive, nearEndVod, vod){
       // 继续写进同一个 HTTP 响应,前端不重建播放器、不丢已缓冲内容。
       // (根治晚到 stop 之后,源断开应当很少见;续接是兜底,所以必须可靠:有首字节门限、失败重试、全程有日志。)
       const durSec = (vod && vod.dur>0) ? vod.dur : 0;
-      const segStartAbs = durSec ? (vod.percent/100*durSec) : 0;
+      const segStartAbs = replay ? vod.replayAt : durSec ? (vod.percent/100*durSec) : 0;
       let deliveredSec = 0, segOut = 0, splicing = false, finished = false, emptySplices = 0;
       let bufPaused=false, probeStartedAt=0, probeBytes=0, nextProbeAt=Date.now()+30000, needDataAt=Date.now();
       let exitedDuringSplice=null;
@@ -601,12 +630,13 @@ app.use((req,res,next)=>{
 app.use(express.json());
 app.get('/', (req,res)=>{ res.set('Cache-Control','no-cache, no-store, must-revalidate'); res.sendFile(__dirname+'/public/index.html'); });
 app.get('/mpegts.js', (req,res)=>res.sendFile(__dirname+'/node_modules/mpegts.js/dist/mpegts.js'));
+app.get('/channel-guide.js', (req,res)=>res.sendFile(__dirname+'/public/channel-guide.js'));
 const streamAlive=()=> (!!current.ff && !current.ffExited) || !!current.starting || !!current.splicing || (current.buffer?.pendingBytes>0);
 app.get('/api/status', (req,res)=>res.json({state, step:bootStep, playing:current.chid, ended:current.ended, alive:streamAlive()}));
 app.post('/api/wake', (req,res)=>{ lastActivity=Date.now(); bootEmulator().catch(()=>{}); res.json({state, step:bootStep}); });
 app.post('/api/heartbeat', (req,res)=>{ lastActivity=Date.now(); res.json({ok:true, state}); });
 // 流状态:前端用来区分"临时卡顿(alive,等就好)"vs"真结束(ended)"vs"断流(!alive)"
-app.get('/api/streamstate', (req,res)=>res.json({ ended:current.ended, endedSid:endedVod.sid, endedAt:endedVod.at, alive:streamAlive(), feeding: (current.buffer?.pendingBytes>0) || (!!current.ff && !current.ffExited && ((Date.now()-(current.lastData||0) < 3000) || !!current.throttled)), chid:current.chid, sid:current.sid, starting:!!current.starting, curBuf, ahead:current.ahead, paused:curPaused, throttled:!!current.throttled, splicing:!!current.splicing, cacheBytes:current.buffer?.pendingBytes||0, cacheCapacityBytes:current.buffer?.capacity||0, prefetchPaused:!!current.prefetchPaused, fetchedBytes:current.outTotal||0 }));
+app.get('/api/streamstate', (req,res)=>res.json({ ended:current.ended, endedSid:endedVod.sid, endedAt:endedVod.at, replayGap:lastReplayGap, alive:streamAlive(), feeding: (current.buffer?.pendingBytes>0) || (!!current.ff && !current.ffExited && ((Date.now()-(current.lastData||0) < 3000) || !!current.throttled)), chid:current.chid, sid:current.sid, starting:!!current.starting, curBuf, ahead:current.ahead, paused:curPaused, throttled:!!current.throttled, splicing:!!current.splicing, cacheBytes:current.buffer?.pendingBytes||0, cacheCapacityBytes:current.buffer?.capacity||0, prefetchPaused:!!current.prefetchPaused, fetchedBytes:current.outTotal||0 }));
 app.get('/api/buf', (req,res)=>{ if(current.sid && req.query.sid===current.sid){ curBuf=Math.max(0,parseFloat(req.query.d)||0); curPaused=req.query.p==='1'; curPosAbs=Math.max(0,parseFloat(req.query.pos)||0); curBufAt=Date.now(); } res.json({ok:true}); });  // 只接受当前流的缓冲量，旧页面/旧流不能误节流新流
 
 // —— 登录(网页UI,全后台;用户永不碰模拟器)——
@@ -662,9 +692,43 @@ app.post('/api/logout', async (req,res)=>{
   } catch(e){ res.status(500).json({ error: ''+(e.message||e) }); }
 });
 
+async function channelCatalog(){
+  await ensureReady();
+  if(!catalog) catalog=await script.exports.dump();
+  return catalog;
+}
 app.get('/api/channels', async (req,res)=>{
-  try { await ensureReady(); if(!catalog) catalog=await script.exports.dump(); res.json(catalog); }
+  try { res.json(await channelCatalog()); }
   catch(e){ res.status(503).json({error:''+(e.message||e)}); }
+});
+
+async function channelGuide(id){
+  const back=replayChannel(await channelCatalog(),id);
+  if(!back) return {days:[]};
+  // 按节目表的自然日换缓存，跨过北京时间零点后立即向原生目录重新取日期。
+  const today=Math.floor((Date.now()/1000+28800)/86400);
+  const days=await cachedVod('guide:'+back.channelId+':'+today, 5*60*1000, async () =>
+    parseChannelGuide(await script.exports.channelHistory(back.channelId)));
+  return {channelId:back.channelId, days};
+}
+app.get('/api/channels/:chid/guide', async(req,res)=>{
+  try { const guide=await channelGuide(req.params.chid); res.json({days:guide.days,now:Math.floor(Date.now()/1000)}); }
+  catch(e){ res.status(503).json({error:'频道节目单暂时无法读取，请重试'}); }
+});
+
+app.get('/replay/:chid', async(req,res)=>{
+  const at=Number(req.query.at);
+  if(typeof req.query.at!=='string' || !/^\d+$/.test(req.query.at) || !Number.isSafeInteger(at) || at<=0 || at>=2147483647)
+    return res.status(400).end('回看时间无效');
+  try {
+    const guide=await channelGuide(req.params.chid);
+    if(!inReplayWindow(guide.days,at,Math.floor(Date.now()/1000))) return res.status(416).end('时间超出频道回看范围');
+    if(req.destroyed || res.destroyed) return;
+    // 原生回看按绝对秒定位。流结束后由网页从已播到的时刻续取，跨节目持续播放。
+    const {anchor,skip}=replayStart(at);
+    serveStream(req,res,()=>script.exports.play(guide.channelId,anchor),'replay:'+guide.channelId, false, false,
+      {replayAt:at,anchor,skip,copyLive:LIVE_COPY_IDS.has(guide.channelId)});
+  } catch(e){ res.status(503).end('频道回看暂时无法读取'); }
 });
 
 // 彭博财经原片已是 H.264；VideoToolbox 重编码会产生可重复的 H.264 解码错误与浏览器重连。

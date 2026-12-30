@@ -1,5 +1,5 @@
 📦
-492825 /agent-src.js
+494135 /agent-src.js
 ✄
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -13921,6 +13921,25 @@ var require_agent_src = __commonJS({
           }
         }));
       },
+      channelHistory: function(channelId) {
+        return javaNetwork("metadata", () => {
+          const data = frida_java_bridge_default.use("com.wys.iptvgo.coredata.ChannelData");
+          const channelClass = frida_java_bridge_default.use("com.wys.iptvgo.coredata.Channel");
+          const list = data.listBackplayChannel.value;
+          const count = list.size();
+          for (let i = 0; i < count; i++) {
+            const channel = frida_java_bridge_default.cast(list.get(i), channelClass);
+            if (String(channel.channelId.value) !== channelId) continue;
+            const address = String(channel.playbackUrl.value || "");
+            const path = address.indexOf("/", 8);
+            if (path < 0) return null;
+            const core = frida_java_bridge_default.use("com.wys.iptvgo.coredata.CoreData");
+            const url = core.HISTORY_URL.value + address.slice(path) + "?name=" + core.g_account.value + "&pass=" + core.g_password.value + "&androidid=" + core.g_mac.value + "&lang=" + core.LANGS.value[core.langIndex.value] + "&ver=408";
+            return frida_java_bridge_default.use("dnet.VideoClient").icStaticDecode(url);
+          }
+          return null;
+        });
+      },
       // 直播: startTime=0; 返回本地端口
       probeStream: function(port, maxMs) {
         return new Promise((resolve, reject) => frida_java_bridge_default.perform(function() {
@@ -13988,8 +14007,9 @@ var require_agent_src = __commonJS({
             } catch (e) {
             }
             step = "playbackStart";
+            const startedMs = Date.now();
             const port = VC.playbackStart(chid, startTime | 0, 2147483647, cb, 0);
-            resolve({ port, callback: "activity" });
+            resolve({ port, callback: "activity", ...startTime > 0 ? { startedMs, pid: Process.id } : {} });
           } catch (e) {
             reject("at[" + step + "]: " + (e && (e.stack || e.message || e) || "unknown"));
           }

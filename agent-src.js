@@ -134,6 +134,27 @@ rpc.exports = {
       } catch (e) { reject('' + (e.stack || e)); }
     }));
   },
+  channelHistory: function (channelId) {
+    return javaNetwork('metadata', () => {
+      const data = Java.use('com.wys.iptvgo.coredata.ChannelData');
+      const channelClass = Java.use('com.wys.iptvgo.coredata.Channel');
+      const list = data.listBackplayChannel.value;
+      const count = list.size();
+      for (let i = 0; i < count; i++) {
+        const channel = Java.cast(list.get(i), channelClass);
+        if (String(channel.channelId.value) !== channelId) continue;
+        const address = String(channel.playbackUrl.value || '');
+        const path = address.indexOf('/', 8);
+        if (path < 0) return null;
+        const core = Java.use('com.wys.iptvgo.coredata.CoreData');
+        const url = core.HISTORY_URL.value + address.slice(path) + '?name=' + core.g_account.value +
+          '&pass=' + core.g_password.value + '&androidid=' + core.g_mac.value +
+          '&lang=' + core.LANGS.value[core.langIndex.value] + '&ver=408';
+        return Java.use('dnet.VideoClient').icStaticDecode(url);
+      }
+      return null;
+    });
+  },
   // 直播: startTime=0; 返回本地端口
   probeStream: function (port, maxMs) {
     return new Promise((resolve, reject) => Java.perform(function () {
@@ -167,8 +188,9 @@ rpc.exports = {
       try {
         step='stopPrev'; const VC=Java.use('dnet.VideoClient'); try{VC.playbackStop();}catch(e){} try{VC.vodStop();}catch(e){}
         step='playbackStart';
+        const startedMs = Date.now();
         const port = VC.playbackStart(chid, (startTime|0), 2147483647, cb, 0);
-        resolve({ port: port, callback: 'activity' });
+        resolve({ port, callback: 'activity', ...(startTime > 0 ? { startedMs, pid: Process.id } : {}) });
       } catch(e){ reject('at['+step+']: '+(e&&(e.stack||e.message||e)||'unknown')); }
     })));
   },

@@ -25,7 +25,7 @@ function agent() {
     },
   };
   const context = vm.createContext({
-    rpc: { exports: {} }, send: data => messages.push(data), shutdownJavaNetwork() {},
+    rpc: { exports: {} }, Process: { id: 17 }, send: data => messages.push(data), shutdownJavaNetwork() {},
     Java: {
       perform: fn => fn(), scheduleOnMainThread: fn => fn(),
       use(name) { assert.ok(classes[name], `Unexpected callback class: ${name}`); return classes[name]; },
@@ -59,4 +59,14 @@ test('APK callback notifications reach the server without executing Activity UI'
   assert.deepEqual(h.messages.filter(m => m.tell).map(m => m.playbackKind), ['live', 'vod']);
   assert.equal(h.rpc.pollTell(true).count, 2);
   assert.equal(h.rpc.pollTell(false).ended, 0);
+});
+
+test('channel replay requests Unix seconds using the live activity and identifies this native start', async () => {
+  const h = agent();
+  const r = await h.rpc.play('547', 1796610020);
+  const call = h.calls[0];
+  assert.deepEqual(call.args.slice(0, 3), ['547', 1796610020, 2147483647]);
+  assert.equal(call.args[3], h.callbacks.live);
+  assert.equal(r.pid, 17);
+  assert.ok(Number.isFinite(r.startedMs));
 });
